@@ -5,8 +5,21 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "black>=26.5.1",
     "django>=6.0.5",
+    "django-environ>=0.13.0",
     "django-filter>=25.2",
     "djangorestframework>=3.17.1",
+    "djangorestframework-gis>=1.2.1",
     "markdown>=3.10.2",
+    "psycopg[binary]>=3.3.3",
+   "gdal==3.8.4", 
 ]
+
+[tool.black]
+target-version = ['py312']
+force-exclude = '''
+/(
+  | migrations
+)/
+'''
