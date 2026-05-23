@@ -1,10 +1,15 @@
 from typing import List, Optional
 
-from base_endpoint import BaseEndpoint
-from models import Country
+from utils import check_response
+from auth import NoAuth
+from base_endpoint import BaseModule
+from modules.maps.models import Country
 
 
-class Maps(BaseEndpoint):
+class Maps(BaseModule):
+    base_url = "https://maps.nextbike.net"
+    auth_strategy = NoAuth()
+
     def get_all(
         self,
         city: Optional[str] = None,
@@ -83,9 +88,3 @@ class Maps(BaseEndpoint):
 
         data = response.json().get("countries", [])
         return [Country(**item) for item in data]
-
-
-def check_response(response):
-    content_type = response.headers.get("content-type")
-    if content_type not in ["application/json", "application/json; charset=utf-8"]:
-        raise ValueError("Unexpected response format, expected JSON.")

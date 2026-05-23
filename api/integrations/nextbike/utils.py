@@ -23,3 +23,13 @@ def to_snake(camel: str) -> str:
     # Replace hyphens with underscores to handle kebab-case
     snake = snake.replace("-", "_")
     return snake.lower()
+
+
+def check_response(response):
+    content_type = response.headers.get("content-type")
+    if content_type not in [
+        "application/json",
+        "application/json; charset=utf-8",
+        "application/json;",
+    ]:
+        raise ValueError("Unexpected response format, expected JSON.")
