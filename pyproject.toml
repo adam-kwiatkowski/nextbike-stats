@@ -13,7 +13,9 @@ dependencies = [
     "djangorestframework-gis>=1.2.1",
     "markdown>=3.10.2",
     "psycopg[binary]>=3.3.3",
-   "gdal==3.8.4", 
+    "gdal==3.8.4",
+    "requests>=2.34.2",
+    "pydantic>=2.13.4",
 ]
 
 [tool.black]
