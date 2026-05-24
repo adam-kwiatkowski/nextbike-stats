@@ -1,3 +1,71 @@
-from django.db import models
+from django.contrib.gis.db import models
 
-# Create your models here.
+
+class Station(models.Model):
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    uid = models.PositiveIntegerField(unique=True)
+    number = models.PositiveIntegerField()
+    name = models.CharField(max_length=2048)
+    location = models.PointField()
+
+    bike_racks = models.PositiveIntegerField(default=0)
+
+
+class StationState(models.Model):
+    station = models.ForeignKey(
+        Station, on_delete=models.CASCADE, related_name="history"
+    )
+    timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    available_bikes = models.PositiveIntegerField(default=0)
+    free_racks = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-timestamp"]
+
+
+class BikeType(models.Model):
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    name = models.CharField(max_length=1024)
+    uid = models.PositiveIntegerField(unique=True)
+    group_id = models.PositiveIntegerField()
+    form_factor_code = models.CharField(max_length=1024)
+    parent_type = models.ForeignKey(
+        "self", on_delete=models.SET_NULL, null=True, blank=True
+    )
+
+    description = models.TextField()
+    info = models.TextField()
+    warning = models.TextField()
+
+
+class Bike(models.Model):
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    number = models.CharField(max_length=32, unique=True)
+    bike_type = models.ForeignKey(
+        BikeType, on_delete=models.SET_NULL, null=True, blank=True
+    )
+
+
+class BikeState(models.Model):
+    timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    station = models.ForeignKey(
+        Station,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="bikes",
+    )
+    bike = models.ForeignKey(Bike, on_delete=models.CASCADE, related_name="history")
+    battery_percentage = models.PositiveSmallIntegerField(null=True, blank=True)
+    battery_estimated_range_km = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-timestamp"]
