@@ -1,6 +1,6 @@
 import requests
 
-from base_endpoint import BaseModule
+from .base_endpoint import BaseModule
 
 
 class BaseClient:

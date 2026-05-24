@@ -5,8 +5,8 @@ from datetime import datetime
 from collections import defaultdict
 from typing import Optional
 
-from client import NextBikeClient
-from nextbike.modules.maps.models import Country, Place
+from .client import NextBikeClient
+from .modules.maps.models import Country, Place
 
 
 def global_fingerprint(country: Country) -> str:

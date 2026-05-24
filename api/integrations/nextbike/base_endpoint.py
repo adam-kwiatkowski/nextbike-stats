@@ -3,7 +3,7 @@ from typing import Optional
 
 import requests
 
-from auth import AuthStrategy, NoAuth
+from .auth import AuthStrategy, NoAuth
 
 logger = logging.getLogger(__name__)
 

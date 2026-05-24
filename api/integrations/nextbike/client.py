@@ -1,7 +1,7 @@
-from auth import QueryParamAuth
-from base_client import BaseClient
-from modules.bike_types.endpoints import BikeTypes
-from modules.maps.endpoints import Maps
+from .auth import QueryParamAuth
+from .base_client import BaseClient
+from .modules.bike_types.endpoints import BikeTypes
+from .modules.maps.endpoints import Maps
 
 
 class NextBikeClient(BaseClient):

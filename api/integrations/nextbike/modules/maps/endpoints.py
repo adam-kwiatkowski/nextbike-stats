@@ -1,9 +1,9 @@
 from typing import List, Optional
 
-from utils import check_response
-from auth import NoAuth
-from base_endpoint import BaseModule
-from modules.maps.models import Country
+from ...utils import check_response
+from ...auth import NoAuth
+from ...base_endpoint import BaseModule
+from .models import Country
 
 
 class Maps(BaseModule):

@@ -1,7 +1,7 @@
 from typing import Optional, List
 from pydantic import BaseModel, ConfigDict
 
-from utils import to_snake
+from ...utils import to_snake
 
 
 class BaseConfigModel(BaseModel):

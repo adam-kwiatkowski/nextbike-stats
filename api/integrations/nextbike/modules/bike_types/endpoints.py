@@ -1,9 +1,9 @@
 from typing import List, Optional
 
-from auth import QueryParamAuth
-from base_endpoint import BaseModule
-from modules.bike_types.models import BikeType
-from utils import check_response
+from ...auth import QueryParamAuth
+from ...base_endpoint import BaseModule
+from .models import BikeType
+from ...utils import check_response
 
 
 class BikeTypes(BaseModule):
