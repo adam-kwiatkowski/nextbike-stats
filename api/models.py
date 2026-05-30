@@ -5,7 +5,7 @@ class Station(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    uid = models.PositiveIntegerField(unique=True)
+    uid = models.PositiveIntegerField(unique=True, primary_key=True)
     number = models.PositiveIntegerField()
     name = models.CharField(max_length=2048)
     location = models.PointField()
@@ -14,13 +14,14 @@ class Station(models.Model):
 
 
 class StationState(models.Model):
-    station = models.ForeignKey(
+    station_details = models.ForeignKey(
         Station, on_delete=models.CASCADE, related_name="history"
     )
     timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
 
-    available_bikes = models.PositiveIntegerField(default=0)
+    bike_count = models.PositiveIntegerField(default=0)
     free_racks = models.PositiveIntegerField(default=0)
+    bike_numbers = models.JSONField(default=list)
 
     class Meta:
         ordering = ["-timestamp"]
@@ -31,7 +32,7 @@ class BikeType(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     name = models.CharField(max_length=1024)
-    uid = models.PositiveIntegerField(unique=True)
+    uid = models.PositiveIntegerField(unique=True, primary_key=True)
     group_id = models.PositiveIntegerField()
     form_factor_code = models.CharField(max_length=1024)
     parent_type = models.ForeignKey(
@@ -47,7 +48,7 @@ class Bike(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
-    number = models.CharField(max_length=32, unique=True)
+    number = models.CharField(max_length=32, unique=True, primary_key=True)
     bike_type = models.ForeignKey(
         BikeType, on_delete=models.SET_NULL, null=True, blank=True
     )
@@ -56,16 +57,29 @@ class Bike(models.Model):
 class BikeState(models.Model):
     timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
 
-    station = models.ForeignKey(
-        Station,
+    bike = models.ForeignKey(Bike, on_delete=models.CASCADE, related_name="history")
+    station_state = models.ForeignKey(
+        StationState,
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
         related_name="bikes",
     )
-    bike = models.ForeignKey(Bike, on_delete=models.CASCADE, related_name="history")
+
     battery_percentage = models.PositiveSmallIntegerField(null=True, blank=True)
     battery_estimated_range_km = models.PositiveIntegerField(null=True, blank=True)
+    location = models.PointField()
 
     class Meta:
         ordering = ["-timestamp"]
+
+
+class BikeTypeCount(models.Model):
+    station_state = models.ForeignKey(
+        StationState, on_delete=models.CASCADE, related_name="bike_types"
+    )
+    bike_type = models.ForeignKey(
+        BikeType, on_delete=models.SET_NULL, null=True, blank=True
+    )
+    total = models.PositiveIntegerField()
+    bike_type_uid = models.PositiveIntegerField()
