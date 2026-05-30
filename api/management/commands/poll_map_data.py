@@ -13,6 +13,7 @@ from api.models import (
     Bike as DjangoBike,
     BikeState,
     BikeType as DjangoBikeType,
+    BikeTypeCount,
 )
 
 logger = logging.getLogger(__name__)
@@ -73,6 +74,12 @@ class Command(BaseCommand):
         # Cache bike-type uid → DjangoBikeType for FK lookups
         bike_type_cache: dict[int, DjangoBikeType] = {}
 
+        # Caches to avoid duplicate history inserts
+        # station uid -> (bike_count, free_racks, tuple_of_bike_types, tuple_of_bike_numbers)
+        station_state_cache: dict[int, tuple[int, int, tuple, tuple]] = {}
+        # bike number -> (station_uid, battery_percentage, battery_estimated_range_km)
+        bike_state_cache: dict[str, tuple[int | None, int | None, int | None]] = {}
+
         while not shutdown:
             elapsed = time.monotonic() - start
             if duration and elapsed >= duration:
@@ -114,15 +121,89 @@ class Command(BaseCommand):
                                 "bike_racks": place.bike_racks or 0,
                             },
                         )
+                        if place.number is None:
+                            print(place)
                         stations_upserted += 1
 
                         # ---- StationState ----
-                        StationState.objects.create(
-                            station=station,
-                            available_bikes=place.bikes or 0,
-                            free_racks=place.free_racks or 0,
+                        current_bikes = place.bikes or 0
+                        current_racks = place.free_racks or 0
+                        current_bike_types = tuple(
+                            sorted((place.bike_types or {}).items())
                         )
-                        station_states_created += 1
+                        current_bike_numbers = tuple(
+                            sorted(
+                                b.number for b in (place.bike_list or []) if b.number
+                            )
+                        )
+                        current_station_state = (
+                            current_bikes,
+                            current_racks,
+                            current_bike_types,
+                            current_bike_numbers,
+                        )
+
+                        last_station_state = station_state_cache.get(place.uid)
+                        if last_station_state != current_station_state:
+                            create_station_state = True
+                            if last_station_state is None:
+                                latest_state = (
+                                    StationState.objects.filter(station_details=station)
+                                    .prefetch_related("bike_types")
+                                    .first()
+                                )
+                                if latest_state and (
+                                    latest_state.bike_count,
+                                    latest_state.free_racks,
+                                ) == (current_bikes, current_racks):
+                                    db_bike_types = tuple(
+                                        sorted(
+                                            (str(c.bike_type_uid), c.total)
+                                            for c in latest_state.bike_types.all()
+                                        )
+                                    )
+                                    db_bike_numbers = tuple(
+                                        sorted(latest_state.bike_numbers or [])
+                                    )
+                                    if (
+                                        db_bike_types == current_bike_types
+                                        and db_bike_numbers == current_bike_numbers
+                                    ):
+                                        create_station_state = False
+
+                            if create_station_state:
+                                new_state = StationState.objects.create(
+                                    station_details=station,
+                                    bike_count=current_bikes,
+                                    free_racks=current_racks,
+                                    bike_numbers=list(current_bike_numbers),
+                                )
+                                station_states_created += 1
+
+                                counts = []
+                                for bt_uid_str, total in current_bike_types:
+                                    bt_uid = int(bt_uid_str)
+                                    bike_type_fk = None
+                                    if bt_uid not in bike_type_cache:
+                                        bike_type_cache[bt_uid] = (
+                                            DjangoBikeType.objects.filter(
+                                                uid=bt_uid
+                                            ).first()
+                                        )
+                                    bike_type_fk = bike_type_cache[bt_uid]
+
+                                    counts.append(
+                                        BikeTypeCount(
+                                            station=new_state,
+                                            bike_type=bike_type_fk,
+                                            bike_type_uid=bt_uid,
+                                            total=total,
+                                        )
+                                    )
+                                if counts:
+                                    BikeTypeCount.objects.bulk_create(counts)
+
+                            station_state_cache[place.uid] = current_station_state
 
                         # ---- Bikes from bike_list ----
                         for api_bike in place.bike_list or []:
@@ -153,13 +234,40 @@ class Command(BaseCommand):
                                 battery_pct = api_bike.battery_pack.percentage
                                 battery_range = api_bike.battery_pack.estimated_range_km
 
-                            BikeState.objects.create(
-                                bike=bike,
-                                station=station,
-                                battery_percentage=battery_pct,
-                                battery_estimated_range_km=battery_range,
+                            current_bike_state = (
+                                station.uid,
+                                battery_pct,
+                                battery_range,
                             )
-                            bike_states_created += 1
+                            last_bike_state = bike_state_cache.get(api_bike.number)
+
+                            if last_bike_state != current_bike_state:
+                                create_bike_state = True
+                                if last_bike_state is None:
+                                    latest_bike_state = BikeState.objects.filter(
+                                        bike=bike
+                                    ).first()
+                                    if (
+                                        latest_bike_state
+                                        and (
+                                            latest_bike_state.station_id,
+                                            latest_bike_state.battery_percentage,
+                                            latest_bike_state.battery_estimated_range_km,
+                                        )
+                                        == current_bike_state
+                                    ):
+                                        create_bike_state = False
+
+                                # if create_bike_state:
+                                #     BikeState.objects.create(
+                                #         bike=bike,
+                                #         station=,
+                                #         battery_percentage=battery_pct,
+                                #         battery_estimated_range_km=battery_range,
+                                #     )
+                                #     bike_states_created += 1
+
+                                bike_state_cache[api_bike.number] = current_bike_state
 
             logger.debug(
                 f"Poll #{poll_count}: "

@@ -16,8 +16,8 @@ class BatteryPack(BaseConfigModel):
 
 
 class Bike(BaseConfigModel):
-    number: Optional[str] = None
-    bike_type: Optional[int] = None
+    number: str
+    bike_type: int
     lock_types: Optional[List[str]] = None
     active: Optional[bool] = None
     state: Optional[str] = None
