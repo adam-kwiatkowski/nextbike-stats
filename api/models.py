@@ -4,6 +4,7 @@ from django.contrib.gis.db import models
 class Station(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+    freestanding = models.BooleanField(default=False)
 
     uid = models.PositiveIntegerField(unique=True, primary_key=True)
     number = models.PositiveIntegerField()
@@ -14,7 +15,7 @@ class Station(models.Model):
 
 
 class StationState(models.Model):
-    station_details = models.ForeignKey(
+    station = models.ForeignKey(
         Station, on_delete=models.CASCADE, related_name="history"
     )
     timestamp = models.DateTimeField(auto_now_add=True, db_index=True)
@@ -83,3 +84,6 @@ class BikeTypeCount(models.Model):
     )
     total = models.PositiveIntegerField()
     bike_type_uid = models.PositiveIntegerField()
+
+    class Meta:
+        unique_together = ("station_state", "bike_type_uid")
