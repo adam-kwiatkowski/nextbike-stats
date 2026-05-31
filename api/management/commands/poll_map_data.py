@@ -1,20 +1,26 @@
+from dataclasses import dataclass
+from enum import Enum
+from heapq import heappop, heappush
 import signal
 import time
 import logging
+from typing import Dict, List, Tuple, cast
 
 from django.contrib.gis.geos import Point
 from django.core.management.base import BaseCommand
 from django.conf import settings
 
 from api.integrations.nextbike.client import NextBikeClient
+from api.integrations.nextbike.modules.maps.models import Place
 from api.models import (
     Station,
     StationState,
-    Bike as DjangoBike,
+    Bike,
     BikeState,
-    BikeType as DjangoBikeType,
+    BikeType,
     BikeTypeCount,
 )
+from django.db import transaction
 
 logger = logging.getLogger(__name__)
 
@@ -46,14 +52,20 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        interval = options["interval"]
-        duration = options["duration"]
-        domains = [d.strip() for d in options["domains"].split(",")]
+        interval: float = options["interval"]
+        duration: float | None = options["duration"]
+        domains: list[str] = [d.strip() for d in options["domains"].split(",")]
 
-        api_key = settings.NEXTBIKE_API_KEY
-        client = NextBikeClient(api_key=api_key)
+        client = NextBikeClient(api_key=settings.NEXTBIKE_API_KEY)
+        manager = SnapshotManager()
 
-        # Graceful shutdown on SIGINT / SIGTERM
+        self.stdout.write("Rebuilding cache from existing data…")
+        manager.rebuild_cache()
+        self.stdout.write(
+            f"Cache ready — {len(manager.station_cache)} stations, "
+            f"{len(manager.bike_cache)} bikes."
+        )
+
         shutdown = False
 
         def _signal_handler(signum, frame):
@@ -64,224 +76,242 @@ class Command(BaseCommand):
         signal.signal(signal.SIGINT, _signal_handler)
         signal.signal(signal.SIGTERM, _signal_handler)
 
-        start = time.monotonic()
-        poll_count = 0
-
         self.stdout.write(
-            f"Polling domains={domains} every {interval}s " f"for {duration or '∞'}s"
+            f"Polling domains={domains} every {interval}s"
+            + (f" for {duration}s" if duration else " indefinitely")
         )
 
-        # Cache bike-type uid → DjangoBikeType for FK lookups
-        bike_type_cache: dict[int, DjangoBikeType] = {}
-
-        # Caches to avoid duplicate history inserts
-        # station uid -> (bike_count, free_racks, tuple_of_bike_types, tuple_of_bike_numbers)
-        station_state_cache: dict[int, tuple[int, int, tuple, tuple]] = {}
-        # bike number -> (station_uid, battery_percentage, battery_estimated_range_km)
-        bike_state_cache: dict[str, tuple[int | None, int | None, int | None]] = {}
+        start = time.monotonic()
+        poll_count = 0
+        error_count = 0
 
         while not shutdown:
-            elapsed = time.monotonic() - start
-            if duration and elapsed >= duration:
+            if duration and (time.monotonic() - start) >= duration:
+                self.stdout.write("Duration reached, shutting down.")
                 break
 
             tick_start = time.monotonic()
 
             try:
                 countries = client.maps.get_all(domains=domains)
-            except Exception as e:
-                logger.error(f"Fetch error: {e}")
-                time.sleep(interval)
-                continue
+                places: list[Place] = [
+                    place
+                    for country in countries
+                    for city in (country.cities or [])
+                    for place in (city.places or [])
+                ]
+                manager.run_updates(places)
+                poll_count += 1
+                error_count = 0  # reset consecutive error count on success
+                logger.debug("Poll #%d — %d places processed.", poll_count, len(places))
 
-            poll_count += 1
+            except Exception as exc:
+                error_count += 1
+                logger.error(
+                    "Poll #%d failed (%s): %s", poll_count + 1, type(exc).__name__, exc
+                )
 
-            stations_upserted = 0
-            station_states_created = 0
-            bikes_upserted = 0
-            bike_states_created = 0
+                if error_count >= 10:
+                    self.stderr.write(
+                        f"10 consecutive errors, aborting. Last error: {exc}"
+                    )
+                    raise
 
-            for country in countries:
-                for city in country.cities or []:
-                    for place in city.places or []:
-                        if place.uid is None:
-                            continue
+            elapsed = time.monotonic() - tick_start
+            sleep_for = max(0.0, interval - elapsed)
+            if sleep_for:
+                time.sleep(sleep_for)
 
-                        # ---- Station ----
-                        station, _ = Station.objects.update_or_create(
-                            uid=place.uid,
-                            defaults={
-                                "number": place.number or 0,
-                                "name": place.name or "",
-                                "location": Point(
-                                    place.lng or 0.0,
-                                    place.lat or 0.0,
-                                    srid=4326,
-                                ),
-                                "bike_racks": place.bike_racks or 0,
-                            },
-                        )
-                        if place.number is None:
-                            print(place)
-                        stations_upserted += 1
+        self.stdout.write(self.style.SUCCESS(f"Done. {poll_count} polls completed."))
 
-                        # ---- StationState ----
-                        current_bikes = place.bikes or 0
-                        current_racks = place.free_racks or 0
-                        current_bike_types = tuple(
-                            sorted((place.bike_types or {}).items())
-                        )
-                        current_bike_numbers = tuple(
-                            sorted(
-                                b.number for b in (place.bike_list or []) if b.number
-                            )
-                        )
-                        current_station_state = (
-                            current_bikes,
-                            current_racks,
-                            current_bike_types,
-                            current_bike_numbers,
-                        )
 
-                        last_station_state = station_state_cache.get(place.uid)
-                        if last_station_state != current_station_state:
-                            create_station_state = True
-                            if last_station_state is None:
-                                latest_state = (
-                                    StationState.objects.filter(station_details=station)
-                                    .prefetch_related("bike_types")
-                                    .first()
-                                )
-                                if latest_state and (
-                                    latest_state.bike_count,
-                                    latest_state.free_racks,
-                                ) == (current_bikes, current_racks):
-                                    db_bike_types = tuple(
-                                        sorted(
-                                            (str(c.bike_type_uid), c.total)
-                                            for c in latest_state.bike_types.all()
-                                        )
-                                    )
-                                    db_bike_numbers = tuple(
-                                        sorted(latest_state.bike_numbers or [])
-                                    )
-                                    if (
-                                        db_bike_types == current_bike_types
-                                        and db_bike_numbers == current_bike_numbers
-                                    ):
-                                        create_station_state = False
+@dataclass(frozen=True)
+class StationStateSnapshot:
+    bike_count: int
+    free_racks: int
 
-                            if create_station_state:
-                                new_state = StationState.objects.create(
-                                    station_details=station,
-                                    bike_count=current_bikes,
-                                    free_racks=current_racks,
-                                    bike_numbers=list(current_bike_numbers),
-                                )
-                                station_states_created += 1
 
-                                counts = []
-                                for bt_uid_str, total in current_bike_types:
-                                    bt_uid = int(bt_uid_str)
-                                    bike_type_fk = None
-                                    if bt_uid not in bike_type_cache:
-                                        bike_type_cache[bt_uid] = (
-                                            DjangoBikeType.objects.filter(
-                                                uid=bt_uid
-                                            ).first()
-                                        )
-                                    bike_type_fk = bike_type_cache[bt_uid]
+@dataclass(frozen=True)
+class StationSnapshot:
+    uid: int
+    name: str
+    number: int
+    bike_racks: int
+    lon: float
+    lat: float
 
-                                    counts.append(
-                                        BikeTypeCount(
-                                            station=new_state,
-                                            bike_type=bike_type_fk,
-                                            bike_type_uid=bt_uid,
-                                            total=total,
-                                        )
-                                    )
-                                if counts:
-                                    BikeTypeCount.objects.bulk_create(counts)
 
-                            station_state_cache[place.uid] = current_station_state
+@dataclass(frozen=True)
+class BikeStateSnapshot:
+    station_uid: int
+    battery_percentage: int | None
+    battery_estimated_range_km: int | None
+    lon: float
+    lat: float
 
-                        # ---- Bikes from bike_list ----
-                        for api_bike in place.bike_list or []:
-                            if not api_bike.number:
-                                continue
 
-                            # Resolve bike_type FK (cached)
-                            bike_type_fk = None
-                            if api_bike.bike_type is not None:
-                                if api_bike.bike_type not in bike_type_cache:
-                                    bike_type_cache[api_bike.bike_type] = (
-                                        DjangoBikeType.objects.filter(
-                                            uid=api_bike.bike_type
-                                        ).first()
-                                    )
-                                bike_type_fk = bike_type_cache[api_bike.bike_type]
+@dataclass(frozen=True)
+class BikeSnapshot:
+    number: str
+    bike_type_id: int
 
-                            bike, _ = DjangoBike.objects.update_or_create(
-                                number=api_bike.number,
-                                defaults={"bike_type": bike_type_fk},
-                            )
-                            bikes_upserted += 1
 
-                            # ---- BikeState ----
-                            battery_pct = None
-                            battery_range = None
-                            if api_bike.battery_pack:
-                                battery_pct = api_bike.battery_pack.percentage
-                                battery_range = api_bike.battery_pack.estimated_range_km
+class SnapshotManager:
 
-                            current_bike_state = (
-                                station.uid,
-                                battery_pct,
-                                battery_range,
-                            )
-                            last_bike_state = bike_state_cache.get(api_bike.number)
+    def __init__(self):
+        self.station_cache: Dict[int, int] = {}
+        self.station_state_cache: Dict[int, int] = {}
+        self.bike_cache: Dict[str, int] = {}
+        self.bike_state_cache: Dict[str, int] = {}
 
-                            if last_bike_state != current_bike_state:
-                                create_bike_state = True
-                                if last_bike_state is None:
-                                    latest_bike_state = BikeState.objects.filter(
-                                        bike=bike
-                                    ).first()
-                                    if (
-                                        latest_bike_state
-                                        and (
-                                            latest_bike_state.station_id,
-                                            latest_bike_state.battery_percentage,
-                                            latest_bike_state.battery_estimated_range_km,
-                                        )
-                                        == current_bike_state
-                                    ):
-                                        create_bike_state = False
+    def rebuild_cache(self):
+        for station in Station.objects.all():
+            snap = StationSnapshot(
+                uid=station.uid,
+                name=station.name,
+                number=station.number,
+                bike_racks=station.bike_racks,
+                lon=station.location.x,
+                lat=station.location.y,
+            )
+            self.station_cache[station.uid] = hash(snap)
 
-                                # if create_bike_state:
-                                #     BikeState.objects.create(
-                                #         bike=bike,
-                                #         station=,
-                                #         battery_percentage=battery_pct,
-                                #         battery_estimated_range_km=battery_range,
-                                #     )
-                                #     bike_states_created += 1
+        for ss in StationState.objects.order_by("station_id", "-timestamp").distinct(
+            "station_id"
+        ):
+            snap = StationStateSnapshot(
+                bike_count=ss.bike_count,
+                free_racks=ss.free_racks,
+            )
+            self.station_state_cache[ss.station_id] = hash(snap)
 
-                                bike_state_cache[api_bike.number] = current_bike_state
+        for bike in Bike.objects.all():
+            snap = BikeSnapshot(
+                number=bike.number,
+                bike_type_id=bike.bike_type_id,
+            )
+            self.bike_cache[bike.number] = hash(snap)
 
-            logger.debug(
-                f"Poll #{poll_count}: "
-                f"stations={stations_upserted} station_states={station_states_created} "
-                f"bikes={bikes_upserted} bike_states={bike_states_created}"
+        for bs in (
+            BikeState.objects.select_related("station_state")
+            .order_by("bike_id", "-timestamp")
+            .distinct("bike_id")
+        ):
+            station_uid = bs.station_state.station_id if bs.station_state else None
+            snap = BikeStateSnapshot(
+                station_uid=station_uid,
+                battery_percentage=bs.battery_percentage,
+                battery_estimated_range_km=bs.battery_estimated_range_km,
+                lon=bs.location.x if bs.location else None,
+                lat=bs.location.y if bs.location else None,
+            )
+            self.bike_state_cache[bs.bike_id] = hash(snap)
+
+    def run_updates(self, places: List[Place]):
+        for place in places:
+            station_hash = hash(
+                StationSnapshot(
+                    uid=place.uid,
+                    name=place.name,
+                    number=place.number,
+                    bike_racks=place.bike_racks,
+                    lon=place.lng,
+                    lat=place.lat,
+                )
+            )
+            station_state_hash = hash(
+                StationStateSnapshot(
+                    bike_count=place.bikes,
+                    free_racks=place.free_racks,
+                )
             )
 
-            # Sleep for the remainder of the interval
-            tick_elapsed = time.monotonic() - tick_start
-            sleep_time = max(0.0, interval - tick_elapsed)
-            if sleep_time > 0 and not shutdown:
-                time.sleep(sleep_time)
+            if (
+                place.uid not in self.station_cache
+                or self.station_cache[place.uid] != station_hash
+            ):
+                Station.objects.update_or_create(
+                    uid=place.uid,
+                    defaults={
+                        "number": place.number,
+                        "freestanding": place.bike,
+                        "name": place.name,
+                        "bike_racks": place.bike_racks,
+                        "location": Point(x=place.lng, y=place.lat),
+                    },
+                )
+                self.station_cache[place.uid] = station_hash
 
-        total = time.monotonic() - start
-        self.stdout.write(
-            self.style.SUCCESS(f"Stopped after {total:.0f}s ({poll_count} polls)")
-        )
+            if (
+                place.uid not in self.station_state_cache
+                or self.station_state_cache[place.uid] != station_state_hash
+            ):
+                with transaction.atomic():
+                    station_state = StationState.objects.create(
+                        station_id=place.uid,
+                        bike_count=place.bikes,
+                        free_racks=place.free_racks,
+                        bike_numbers=place.bike_numbers,
+                    )
+                    BikeTypeCount.objects.bulk_create(
+                        [
+                            BikeTypeCount(
+                                station_state=station_state,
+                                bike_type_id=int(bike_type),
+                                bike_type_uid=int(bike_type),
+                                total=count,
+                            )
+                            for bike_type, count in (place.bike_types or {}).items()
+                        ]
+                    )
+
+                self.station_state_cache[place.uid] = station_state_hash
+
+                for bike in place.bike_list or []:
+                    battery_percentage = (
+                        bike.battery_pack.percentage if bike.battery_pack else None
+                    )
+                    battery_range = (
+                        bike.battery_pack.estimated_range_km
+                        if bike.battery_pack
+                        else None
+                    )
+
+                    bike_hash = hash(
+                        BikeSnapshot(
+                            number=bike.number,
+                            bike_type_id=bike.bike_type,
+                        )
+                    )
+                    bike_state_hash = hash(
+                        BikeStateSnapshot(
+                            station_uid=place.uid,
+                            battery_percentage=battery_percentage,
+                            battery_estimated_range_km=battery_range,
+                            lon=place.lng,
+                            lat=place.lat,
+                        )
+                    )
+
+                    if (
+                        bike.number not in self.bike_cache
+                        or self.bike_cache[bike.number] != bike_hash
+                    ):
+                        Bike.objects.update_or_create(
+                            number=bike.number,
+                            defaults={"bike_type_id": bike.bike_type},
+                        )
+                        self.bike_cache[bike.number] = bike_hash
+
+                    if (
+                        bike.number not in self.bike_state_cache
+                        or self.bike_state_cache[bike.number] != bike_state_hash
+                    ):
+                        BikeState.objects.create(
+                            bike_id=bike.number,
+                            station_state=station_state,
+                            battery_percentage=battery_percentage,
+                            battery_estimated_range_km=battery_range,
+                            location=Point(x=place.lng, y=place.lat),
+                        )
+                        self.bike_state_cache[bike.number] = bike_state_hash
