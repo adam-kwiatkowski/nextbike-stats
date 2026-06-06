@@ -1,0 +1,381 @@
+
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: var(--font-sans); color: var(--color-text-primary); }
+
+  .prd { padding: 1.5rem 0; max-width: 680px; }
+
+  .doc-header { margin-bottom: 2rem; padding-bottom: 1rem; border-bottom: 0.5px solid var(--color-border-tertiary); }
+  .doc-title { font-size: 22px; font-weight: 500; margin-bottom: 4px; }
+  .doc-meta { font-size: 12px; color: var(--color-text-tertiary); display: flex; gap: 16px; flex-wrap: wrap; }
+  .doc-meta span { display: flex; align-items: center; gap: 4px; }
+
+  .section { margin-bottom: 2rem; }
+  .section-label { font-size: 10px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-tertiary); margin-bottom: 10px; }
+  .section-title { font-size: 18px; font-weight: 500; margin-bottom: 1rem; }
+
+  p { font-size: 14px; line-height: 1.7; color: var(--color-text-secondary); margin-bottom: 0.75rem; }
+  p:last-child { margin-bottom: 0; }
+
+  .rule-list { list-style: none; }
+  .rule-list li { font-size: 14px; line-height: 1.6; color: var(--color-text-secondary); padding: 6px 0; border-bottom: 0.5px solid var(--color-border-tertiary); display: flex; align-items: flex-start; gap: 10px; }
+  .rule-list li:last-child { border-bottom: none; }
+  .rule-list li i { color: var(--color-text-tertiary); margin-top: 2px; flex-shrink: 0; }
+
+  .pill { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 20px; }
+  .pill-blue { background: var(--color-background-info); color: var(--color-text-info); }
+  .pill-green { background: var(--color-background-success); color: var(--color-text-success); }
+  .pill-amber { background: var(--color-background-warning); color: var(--color-text-warning); }
+  .pill-gray { background: var(--color-background-secondary); color: var(--color-text-secondary); }
+
+  .ep-group { margin-bottom: 1.25rem; }
+  .ep-group-label { font-size: 11px; font-weight: 500; color: var(--color-text-tertiary); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; }
+  .ep-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 0.5px solid var(--color-border-tertiary); }
+  .ep-row:last-child { border-bottom: none; }
+  .ep-method { font-size: 11px; font-weight: 500; font-family: var(--font-mono); padding: 2px 6px; border-radius: 4px; background: var(--color-background-info); color: var(--color-text-info); flex-shrink: 0; margin-top: 1px; }
+  .ep-path { font-size: 13px; font-family: var(--font-mono); color: var(--color-text-primary); min-width: 240px; }
+  .ep-path em { color: var(--color-text-tertiary); font-style: normal; }
+  .ep-desc { font-size: 12px; color: var(--color-text-secondary); line-height: 1.5; }
+  .ep-params { font-size: 11px; color: var(--color-text-tertiary); font-family: var(--font-mono); margin-top: 2px; }
+
+  .screen-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 0.5rem; }
+  .screen-card { background: var(--color-background-secondary); border-radius: var(--border-radius-lg); padding: 14px; border: 0.5px solid var(--color-border-tertiary); }
+  .screen-name { font-size: 13px; font-weight: 500; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+  .screen-desc { font-size: 12px; color: var(--color-text-secondary); line-height: 1.55; }
+  .screen-desc ul { list-style: none; margin-top: 6px; }
+  .screen-desc ul li { padding: 2px 0; display: flex; gap: 6px; }
+  .screen-desc ul li::before { content: "–"; color: var(--color-text-tertiary); flex-shrink: 0; }
+
+  .comp-tree { font-family: var(--font-mono); font-size: 12px; color: var(--color-text-secondary); line-height: 1.9; }
+  .comp-tree .comp-name { color: var(--color-text-primary); }
+  .comp-tree .comp-note { color: var(--color-text-tertiary); font-size: 11px; }
+  .comp-tree .comp-leaf { color: var(--color-text-secondary); }
+  .comp-tree .indent-1 { padding-left: 16px; }
+  .comp-tree .indent-2 { padding-left: 32px; }
+  .comp-tree .indent-3 { padding-left: 48px; }
+
+  .qatab { display: flex; gap: 8px; margin-bottom: 1rem; flex-wrap: wrap; }
+  .qa-item { background: var(--color-background-secondary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-md); padding: 8px 12px; flex: 1; min-width: 200px; }
+  .qa-q { font-size: 11px; color: var(--color-text-tertiary); margin-bottom: 4px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; }
+  .qa-a { font-size: 12px; color: var(--color-text-secondary); line-height: 1.5; }
+
+  .divider { border: none; border-top: 0.5px solid var(--color-border-tertiary); margin: 2rem 0; }
+
+  .state-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .state-table th { font-size: 11px; font-weight: 500; color: var(--color-text-tertiary); text-transform: uppercase; letter-spacing: 0.05em; text-align: left; padding: 6px 10px; border-bottom: 0.5px solid var(--color-border-tertiary); }
+  .state-table td { padding: 8px 10px; border-bottom: 0.5px solid var(--color-border-tertiary); color: var(--color-text-secondary); vertical-align: top; }
+  .state-table td:first-child { font-family: var(--font-mono); font-size: 12px; color: var(--color-text-primary); }
+  .state-table tr:last-child td { border-bottom: none; }
+
+  .note-box { background: var(--color-background-secondary); border-left: 2px solid var(--color-border-secondary); border-radius: 0 var(--border-radius-md) var(--border-radius-md) 0; padding: 10px 14px; margin: 12px 0; }
+  .note-box p { margin: 0; font-size: 13px; }
+
+  .layout-row { display: flex; gap: 10px; }
+  .layout-row > * { flex: 1; }
+
+  .mvp-chip { font-size: 10px; padding: 1px 6px; border-radius: 3px; background: var(--color-background-success); color: var(--color-text-success); font-weight: 500; }
+  .v2-chip  { font-size: 10px; padding: 1px 6px; border-radius: 3px; background: var(--color-background-secondary); color: var(--color-text-tertiary); font-weight: 500; }
+</style>
+
+<div class="prd">
+
+  <div class="doc-header">
+    <div class="doc-title">Bike Share Monitor — Frontend PRD</div>
+    <div class="doc-meta">
+      <span><i class="ti ti-git-branch" aria-hidden="true"></i> v0.1 · MVP scope</span>
+      <span><i class="ti ti-stack-2" aria-hidden="true"></i> React · shadcn/ui · react-map-gl · TanStack Query</span>
+      <span><i class="ti ti-map-pin" aria-hidden="true"></i> Warsaw</span>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-label">01 · Overview</div>
+    <p>A single-page map application for monitoring a bike-share system. Operators and curious users can inspect station states, browse current bike availability by type, and explore individual bike history. The map is the primary UI surface; detail panels slide in without replacing it.</p>
+    <p>Data is fetched on demand and cached client-side. The architecture must make it straightforward to add live polling or WebSocket updates in a future iteration without restructuring components.</p>
+  </div>
+
+  <hr class="divider">
+
+  <div class="section">
+    <div class="section-label">02 · User questions answered</div>
+    <div class="qatab">
+      <div class="qa-item">
+        <div class="qa-q">Station now</div>
+        <div class="qa-a">How many bikes are docked? What types? Which specific bike numbers?</div>
+      </div>
+      <div class="qa-item">
+        <div class="qa-q">Station over time</div>
+        <div class="qa-a">How has availability changed? Stacked bar chart by bike type, filterable by type.</div>
+      </div>
+      <div class="qa-item">
+        <div class="qa-q">Bike location history</div>
+        <div class="qa-a">Which stations has this bike visited, in what order?</div>
+      </div>
+      <div class="qa-item">
+        <div class="qa-q">Find anything</div>
+        <div class="qa-a">Search by station name/number or bike number, jump directly to it on the map.</div>
+      </div>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <div class="section">
+    <div class="section-label">03 · API endpoints consumed</div>
+
+    <div class="ep-group">
+      <div class="ep-group-label">Stations</div>
+      <div class="ep-row">
+        <span class="ep-method">GET</span>
+        <div>
+          <div class="ep-path">/stations/ <em>— list, map pins</em></div>
+          <div class="ep-desc">All stations with uid, name, number, location, bike_racks, freestanding. Used to seed the map on load.</div>
+        </div>
+      </div>
+      <div class="ep-row">
+        <span class="ep-method">GET</span>
+        <div>
+          <div class="ep-path">/stations/<em>:uid</em>/details/</div>
+          <div class="ep-desc">Station fields + most recent StationState (bike_count, free_racks, bike_numbers, bikes[], bike_types[]). Fetched on station select.</div>
+        </div>
+      </div>
+      <div class="ep-row">
+        <span class="ep-method">GET</span>
+        <div>
+          <div class="ep-path">/stations/<em>:uid</em>/history/</div>
+          <div class="ep-desc">Station + paginated StationState snapshots with nested bikes and bike_types.</div>
+          <div class="ep-params">?from= &amp;to=</div>
+        </div>
+      </div>
+      <div class="ep-row">
+        <span class="ep-method">GET</span>
+        <div>
+          <div class="ep-path">/stations/<em>:uid</em>/statistics/</div>
+          <div class="ep-desc">Bucketed time-series: bike_count, free_racks, by_type[] per bucket. Powers the bar chart.</div>
+          <div class="ep-params">?from= &amp;to= &amp;bucket=1h|6h|1d</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="ep-group">
+      <div class="ep-group-label">Bikes</div>
+      <div class="ep-row">
+        <span class="ep-method">GET</span>
+        <div>
+          <div class="ep-path">/bikes/<em>:number</em>/</div>
+          <div class="ep-desc">Bike fields + resolved BikeType (with parent_type_uid).</div>
+        </div>
+      </div>
+      <div class="ep-row">
+        <span class="ep-method">GET</span>
+        <div>
+          <div class="ep-path">/bikes/<em>:number</em>/details/</div>
+          <div class="ep-desc">As above + most recent BikeState including station context.</div>
+        </div>
+      </div>
+      <div class="ep-row">
+        <span class="ep-method">GET</span>
+        <div>
+          <div class="ep-path">/bikes/<em>:number</em>/history/</div>
+          <div class="ep-desc">Paginated BikeState list each with battery, location, and resolved station (uid, name, number).</div>
+          <div class="ep-params">?from= &amp;to=</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <div class="section">
+    <div class="section-label">04 · Views &amp; UI states</div>
+    <div class="screen-grid">
+      <div class="screen-card">
+        <div class="screen-name"><i class="ti ti-map-2" aria-hidden="true"></i> Map (base)</div>
+        <div class="screen-desc">
+          Default view. Map centered on Warsaw.
+          <ul>
+            <li>Normal stations: circle marker, colour-coded count</li>
+            <li>Freestanding bikes: distinct icon (e.g. bike glyph)</li>
+            <li>Toggle in toolbar to hide freestanding bikes</li>
+            <li>Toolbar search input top-left</li>
+            <li>No panel open</li>
+          </ul>
+        </div>
+      </div>
+      <div class="screen-card">
+        <div class="screen-name"><i class="ti ti-building" aria-hidden="true"></i> Station panel</div>
+        <div class="screen-desc">
+          Opens on marker click or search result select.
+          <ul>
+            <li>Header: name, number, rack count</li>
+            <li>Tab 1 — Bikes now: list of currently docked bikes</li>
+            <li>Tab 2 — History: snapshots list with from/to filter</li>
+            <li>Chart: stacked bar, bikes by type over time, type filter pills</li>
+            <li>Panel overlays map right side (≥md) or bottom sheet (mobile)</li>
+          </ul>
+        </div>
+      </div>
+      <div class="screen-card">
+        <div class="screen-name"><i class="ti ti-bike" aria-hidden="true"></i> Bike panel</div>
+        <div class="screen-desc">
+          Opens on list item click or search result select.
+          <ul>
+            <li>Header: bike number, type, current battery</li>
+            <li>Station history list (ordered, most recent first)</li>
+            <li>Route polyline rendered on the map from BikeState locations</li>
+            <li>Map auto-fits to route bounds</li>
+          </ul>
+        </div>
+      </div>
+      <div class="screen-card">
+        <div class="screen-name"><i class="ti ti-search" aria-hidden="true"></i> Search overlay</div>
+        <div class="screen-desc">
+          Triggered by search input focus.
+          <ul>
+            <li>Debounced query against /stations/ and /bikes/ list</li>
+            <li>Two result groups: Stations / Bikes</li>
+            <li>Keyboard navigable</li>
+            <li>Select → opens correct panel, flies map to location</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <div class="section">
+    <div class="section-label">05 · Component tree</div>
+    <div class="comp-tree">
+      <div><span class="comp-name">App</span></div>
+      <div class="indent-1">├ <span class="comp-name">MapView</span> <span class="comp-note">— react-map-gl wrapper, Warsaw center</span></div>
+      <div class="indent-2">├ <span class="comp-name">StationLayer</span> <span class="comp-note">— MapLibre symbol/circle layer</span></div>
+      <div class="indent-2">├ <span class="comp-name">BikeRouteLayer</span> <span class="comp-note">— polyline, shown in bike mode</span></div>
+      <div class="indent-2">└ <span class="comp-name">MapControls</span> <span class="comp-note">— zoom, fit-bounds</span></div>
+      <div class="indent-1">├ <span class="comp-name">Toolbar</span></div>
+      <div class="indent-2">├ <span class="comp-name">SearchBar</span></div>
+      <div class="indent-3">└ <span class="comp-name">SearchResults</span> <span class="comp-note">— combobox dropdown</span></div>
+      <div class="indent-2">└ <span class="comp-name">FreestandingToggle</span></div>
+      <div class="indent-1">└ <span class="comp-name">DetailPanel</span> <span class="comp-note">— conditional render</span></div>
+      <div class="indent-2">├ <span class="comp-name">StationPanel</span></div>
+      <div class="indent-3">├ <span class="comp-name">StationHeader</span></div>
+      <div class="indent-3">├ <span class="comp-name">BikesNowTab</span></div>
+      <div class="indent-4">└ <span class="comp-name">BikeListItem</span> <span class="comp-note">→ opens BikePanel</span></div>
+      <div class="indent-3">├ <span class="comp-name">HistoryTab</span></div>
+      <div class="indent-4">└ <span class="comp-name">SnapshotRow</span></div>
+      <div class="indent-3">└ <span class="comp-name">StationChart</span> <span class="comp-note">— shadcn chart (recharts)</span></div>
+      <div class="indent-4">└ <span class="comp-name">TypeFilterPills</span></div>
+      <div class="indent-2">└ <span class="comp-name">BikePanel</span></div>
+      <div class="indent-3">├ <span class="comp-name">BikeHeader</span></div>
+      <div class="indent-3">└ <span class="comp-name">StationHistoryList</span></div>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <div class="section">
+    <div class="section-label">06 · Data / query architecture</div>
+    <p>All server state lives in TanStack Query. Components never fetch directly — they call hooks. This isolates the refetch-strategy concern: switching from on-demand to polling only touches the hook layer.</p>
+
+    <div style="margin: 0.75rem 0;">
+      <table class="state-table">
+        <thead>
+          <tr><th>Hook</th><th>Query key</th><th>When fetched</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>useStationList</td>
+            <td>['stations']</td>
+            <td>App mount (seeds map pins)</td>
+          </tr>
+          <tr>
+            <td>useStationDetails</td>
+            <td>['station', uid, 'details']</td>
+            <td>Station selected</td>
+          </tr>
+          <tr>
+            <td>useStationHistory</td>
+            <td>['station', uid, 'history', {from, to}]</td>
+            <td>History tab opened / date filter changed</td>
+          </tr>
+          <tr>
+            <td>useStationStatistics</td>
+            <td>['station', uid, 'stats', {from, to, bucket}]</td>
+            <td>Station selected (chart mounts)</td>
+          </tr>
+          <tr>
+            <td>useBikeDetails</td>
+            <td>['bike', number, 'details']</td>
+            <td>Bike selected</td>
+          </tr>
+          <tr>
+            <td>useBikeHistory</td>
+            <td>['bike', number, 'history', {from, to}]</td>
+            <td>Bike panel open / date filter</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note-box">
+      <p>To enable live refresh later: add <code>staleTime</code> and <code>refetchInterval</code> to the relevant hooks. No component changes required.</p>
+    </div>
+
+    <p>UI-only state (selected station/bike id, active tab, freestanding toggle, search query) lives in a single Zustand store or React context — not in query params for the MVP.</p>
+  </div>
+
+  <hr class="divider">
+
+  <div class="section">
+    <div class="section-label">07 · Map behaviour</div>
+    <ul class="rule-list">
+      <li><i class="ti ti-circle-dot" aria-hidden="true"></i><span>Station markers: circle with bike_count label. Colour encodes fullness (green → amber → red). Freestanding stations use a bike icon instead.</span></li>
+      <li><i class="ti ti-eye-off" aria-hidden="true"></i><span>Freestanding toggle filters the station list before passing to the layer — the layer is unaware of the toggle.</span></li>
+      <li><i class="ti ti-route" aria-hidden="true"></i><span>Bike route: GeoJSON LineString built from BikeState.location ordered by timestamp ascending. Rendered as a dashed polyline.</span></li>
+      <li><i class="ti ti-arrows-maximize" aria-hidden="true"></i><span>When a bike panel opens, map fits to the route bounding box with padding. When a station is selected, map flies to its coordinates.</span></li>
+      <li><i class="ti ti-pointer" aria-hidden="true"></i><span>Clicking a marker fires <code>selectStation(uid)</code>. Clicking the map background fires <code>clearSelection()</code> if no panel action is in progress.</span></li>
+    </ul>
+  </div>
+
+  <hr class="divider">
+
+  <div class="section">
+    <div class="section-label">08 · Station chart spec</div>
+    <ul class="rule-list">
+      <li><i class="ti ti-chart-bar" aria-hidden="true"></i><span>Stacked bar chart (shadcn BarChart / recharts). X axis: time buckets. Y axis: bike count. Each bar segment = one BikeType.</span></li>
+      <li><i class="ti ti-filter" aria-hidden="true"></i><span>Type filter pills above the chart. Each pill toggles a series. "All" pill resets. Active pills match the series colour in the chart legend.</span></li>
+      <li><i class="ti ti-calendar" aria-hidden="true"></i><span>Date range defaults to last 24 h. User can open a date picker to change from/to. Changing range re-fires <code>useStationStatistics</code>.</span></li>
+      <li><i class="ti ti-adjustments-alt" aria-hidden="true"></i><span>Bucket selector (1h / 6h / 1d) sits next to the date range. Changing it re-fires the same query with updated params.</span></li>
+    </ul>
+  </div>
+
+  <hr class="divider">
+
+  <div class="section">
+    <div class="section-label">09 · Scope</div>
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      <div style="display:flex; align-items:center; gap:10px; font-size:13px; color:var(--color-text-secondary)">
+        <span class="mvp-chip">MVP</span> Map + station panel + bike panel + search + freestanding toggle
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; font-size:13px; color:var(--color-text-secondary)">
+        <span class="mvp-chip">MVP</span> TanStack Query hooks with staleTime=Infinity (manual refresh only)
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; font-size:13px; color:var(--color-text-secondary)">
+        <span class="mvp-chip">MVP</span> Station chart with bucket and date-range controls
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; font-size:13px; color:var(--color-text-secondary)">
+        <span class="v2-chip">v2</span> Live polling via refetchInterval on station list and selected station details
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; font-size:13px; color:var(--color-text-secondary)">
+        <span class="v2-chip">v2</span> URL-driven state (/stations/:uid, /bikes/:number) via TanStack Router
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; font-size:13px; color:var(--color-text-secondary)">
+        <span class="v2-chip">v2</span> Station arrivals feed on history tab
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; font-size:13px; color:var(--color-text-secondary)">
+        <span class="v2-chip">v2</span> Cluster markers at low zoom levels
+      </div>
+    </div>
+  </div>
+
+</div>
