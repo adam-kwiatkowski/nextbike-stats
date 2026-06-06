@@ -1,9 +1,9 @@
 from django.utils.dateparse import parse_datetime
-from django.db.models import Avg, F, Prefetch
+from django.db.models import Avg, F, Prefetch, Q
 from django.db.models.functions import TruncHour, TruncDay
 
 from rest_framework import status
-from rest_framework.generics import RetrieveAPIView, GenericAPIView
+from rest_framework.generics import ListAPIView, RetrieveAPIView, GenericAPIView
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -16,6 +16,7 @@ from .serializers import (
     BikeSerializer,
     BikeDetailWithStateSerializer,
     BikeHistorySerializer,
+    StationMinimalSerializer,
 )
 
 # ============================================================================
@@ -43,6 +44,54 @@ def _filter_timestamp_qs(qs, dt_from, dt_to, field="timestamp"):
 # ============================================================================
 #  Station views
 # ============================================================================
+
+
+class StationListView(ListAPIView):
+    """
+    GET /stations/?bikes=1&q=search
+
+    List all stations.  By default freestanding bike entries are excluded;
+    pass ``?bikes=1`` (or any truthy value) to include them.
+
+    Search with ``?q=`` by station name (case-insensitive contains) or
+    station number (exact match if the query is numeric).
+
+    Returns GeoJSON FeatureCollection with latest state per station.
+    """
+
+    serializer_class = StationDetailWithStateSerializer
+
+    def get_queryset(self):
+        qs = Station.objects.prefetch_related(
+            Prefetch(
+                "history",
+                queryset=StationState.objects.prefetch_related(
+                    Prefetch(
+                        "bikes",
+                        queryset=BikeState.objects.select_related(
+                            "bike__bike_type",
+                        ),
+                    ),
+                    "bike_types__bike_type",
+                ).order_by("-timestamp")[:1],
+                to_attr="latest_state_list",
+            )
+        ).order_by("uid")
+
+        # Filter freestanding bikes: excluded unless ?bikes is truthy
+        bikes_param = self.request.query_params.get("bikes", "").strip()
+        if not bikes_param or bikes_param.lower() in ("0", "false", "no"):
+            qs = qs.filter(freestanding=False)
+
+        # Search by name or number
+        q = self.request.query_params.get("q", "").strip()
+        if q:
+            search_q = Q(name__icontains=q)
+            if q.isdigit():
+                search_q |= Q(number=int(q))
+            qs = qs.filter(search_q)
+
+        return qs
 
 
 class StationDetailView(RetrieveAPIView):
@@ -261,6 +310,101 @@ class StationStatisticsView(APIView):
 # ============================================================================
 
 
+class BikeListView(ListAPIView):
+    """
+    GET /bikes/?types=71,183&q=search&output=geojson
+
+    List all bikes.  Filter by bike type UID(s) with ``?types=71,183``.
+    Search by bike number with ``?q=``.
+
+    Default output is JSON with latest state.  Pass ``?output=geojson`` for a
+    GeoJSON FeatureCollection built from each bike's latest known location.
+    """
+
+    serializer_class = BikeDetailWithStateSerializer
+
+    def get_queryset(self):
+        qs = Bike.objects.select_related("bike_type").prefetch_related(
+            Prefetch(
+                "history",
+                queryset=BikeState.objects.select_related(
+                    "station_state__station",
+                ).order_by("-timestamp")[:1],
+                to_attr="latest_state_list",
+            )
+        ).order_by("number")
+
+        # Filter by bike type UIDs
+        types_param = self.request.query_params.get("types", "").strip()
+        if types_param:
+            type_uids = [
+                int(t) for t in types_param.split(",") if t.strip().isdigit()
+            ]
+            if type_uids:
+                qs = qs.filter(bike_type__uid__in=type_uids)
+
+        # Search by bike number
+        q = self.request.query_params.get("q", "").strip()
+        if q:
+            qs = qs.filter(number__icontains=q)
+
+        return qs
+
+    def list(self, request, *args, **kwargs):
+        if request.query_params.get("output") == "geojson":
+            qs = self.filter_queryset(self.get_queryset())
+            page = self.paginate_queryset(qs)
+            bikes = page if page is not None else qs
+            return Response(self._build_geojson(bikes))
+        return super().list(request, *args, **kwargs)
+
+    @staticmethod
+    def _build_geojson(bikes):
+        from .serializers import BikeTypeSerializer
+
+        features = []
+        for bike in bikes:
+            latest_state = bike.history.select_related(
+                "station_state__station"
+            ).order_by("-timestamp").first()
+
+            if latest_state is None or latest_state.location is None:
+                continue
+
+            coord = [latest_state.location.x, latest_state.location.y]
+            props = {
+                "number": bike.number,
+                "bike_type": (
+                    BikeTypeSerializer(bike.bike_type).data
+                    if bike.bike_type
+                    else None
+                ),
+                "timestamp": latest_state.timestamp.isoformat(),
+                "battery_percentage": latest_state.battery_percentage,
+                "battery_estimated_range_km": latest_state.battery_estimated_range_km,
+            }
+            if (
+                latest_state.station_state is not None
+                and latest_state.station_state.station is not None
+            ):
+                st = latest_state.station_state.station
+                props["station"] = {
+                    "uid": st.uid,
+                    "name": st.name,
+                    "number": st.number,
+                }
+
+            features.append(
+                {
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": coord},
+                    "properties": props,
+                }
+            )
+
+        return {"type": "FeatureCollection", "features": features}
+
+
 class BikeDetailView(RetrieveAPIView):
     """GET /bikes/<number>/"""
 
@@ -385,3 +529,33 @@ class BikeHistoryView(RetrieveAPIView):
             },
             "features": features,
         }
+
+
+# ============================================================================
+#  Search views
+# ============================================================================
+
+class SearchView(APIView):
+    """
+    GET /search/?q=<query>
+    Returns matching stations and bikes.
+    """
+    def get(self, request):
+        q = request.query_params.get("q", "").strip()
+        if not q:
+            return Response({"stations": [], "bikes": []})
+
+        # Search stations by name (icontains) or number (exact if numeric)
+        station_q = Q(name__icontains=q)
+        if q.isdigit():
+            station_q |= Q(number=int(q))
+        
+        stations = Station.objects.filter(station_q)[:10]
+
+        # Search bikes by number (icontains)
+        bikes = Bike.objects.select_related("bike_type").filter(number__icontains=q)[:10]
+
+        return Response({
+            "stations": StationMinimalSerializer(stations, many=True).data,
+            "bikes": BikeSerializer(bikes, many=True).data,
+        })

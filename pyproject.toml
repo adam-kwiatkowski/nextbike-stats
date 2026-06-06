@@ -16,6 +16,7 @@ dependencies = [
     "gdal==3.8.4",
     "requests>=2.34.2",
     "pydantic>=2.13.4",
+    "django-cors-headers>=4.9.0",
 ]
 
 [tool.black]
